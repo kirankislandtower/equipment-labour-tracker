@@ -2,13 +2,14 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, StatusBar, TextInput, KeyboardAvoidingView, Platform, Image, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { ArrowLeft, Fuel, CheckCircle2, XCircle, Check, X, Calendar } from 'lucide-react-native';
+import { ArrowLeft, Fuel, CheckCircle2, XCircle, Check, X, Calendar, Search } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth';
 import { FadeInUp, AnimatedPressable } from '../../components/Animations';
 import { supabase } from '../../lib/supabase';
 import { isStoreForeman } from '../../lib/foremanFlags';
 import { getLocalDateString, getFirstOfMonthString } from '../../lib/dateUtils';
 import DatePickerModal from '../../components/DatePickerModal';
+import FuelSearchSummary, { fuelSearchText } from '../../components/FuelSearchSummary';
 
 const TABLES = {
   equipment: { table: 'equipment_entries', label: 'Equipment' },
@@ -93,6 +94,7 @@ export default function FuelApprovalsScreen() {
   const [toDate, setToDate] = useState(getLocalDateString());
   const [showFromPicker, setShowFromPicker] = useState(false);
   const [showToPicker, setShowToPicker] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editedQuantity, setEditedQuantity] = useState('');
@@ -334,7 +336,15 @@ export default function FuelApprovalsScreen() {
 
   // Counts and the filtered list are derived from whichever tab is active, so
   // the Pending/Approved/Rejected/All row means the same thing on both tabs.
-  const activeList = activeTab === 'entries' ? requests : topupRequests;
+  // Search narrows both tabs (and the status counts) by vehicle no.,
+  // equipment, foreman, job or supplier.
+  const q = searchQuery.trim().toLowerCase();
+  const searchedRequests = q ? requests.filter(r => fuelSearchText(r).includes(q)) : requests;
+  const searchedTopups = q ? topupRequests.filter(r => fuelSearchText(r).includes(q)) : topupRequests;
+  const activeList = activeTab === 'entries' ? searchedRequests : searchedTopups;
+  const summaryItems = activeTab === 'entries'
+    ? searchedRequests.map(r => ({ ...r, quantity: r.fuel_quantity, unit: r.fuel_unit }))
+    : searchedTopups;
   const filterCounts = {
     PENDING: activeList.filter(r => r.status === 'PENDING').length,
     APPROVED: activeList.filter(r => r.status === 'APPROVED').length,
@@ -342,8 +352,8 @@ export default function FuelApprovalsScreen() {
     ALL: activeList.length,
   };
   const matchesFilter = (status: string) => statusFilter === 'ALL' || status === statusFilter;
-  const visibleRequests = requests.filter(r => matchesFilter(r.status));
-  const visibleTopups = topupRequests.filter(r => matchesFilter(r.status));
+  const visibleRequests = searchedRequests.filter(r => matchesFilter(r.status));
+  const visibleTopups = searchedTopups.filter(r => matchesFilter(r.status));
   const pendingEntriesCount = requests.filter(r => r.status === 'PENDING').length;
   const pendingTopupsCount = topupRequests.filter(r => r.status === 'PENDING').length;
 
@@ -420,8 +430,36 @@ export default function FuelApprovalsScreen() {
         ))}
       </View>
 
+      <View className="flex-row items-center bg-white border border-slate-200 rounded-xl px-3 h-11 mx-4 mt-3">
+        <Search size={16} color="#94a3b8" />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search vehicle no., equipment, foreman..."
+          placeholderTextColor="#94a3b8"
+          autoCapitalize="none"
+          className="flex-1 ml-2 text-slate-900 text-sm"
+          style={{ outlineStyle: 'none' } as any}
+        />
+        {!!searchQuery && (
+          <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+            <X size={16} color="#94a3b8" />
+          </TouchableOpacity>
+        )}
+      </View>
+
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
-      <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
+      <ScrollView className="flex-1" contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+        {!loading && (
+          <FuelSearchSummary
+            items={summaryItems}
+            query={searchQuery}
+            fromDate={fromDate}
+            toDate={toDate}
+            onPick={setSearchQuery}
+            compact
+          />
+        )}
         {loading ? (
           <View className="py-20 items-center">
             <ActivityIndicator size="large" color="#1e3a8a" />
@@ -434,7 +472,7 @@ export default function FuelApprovalsScreen() {
             </View>
             <Text className="text-slate-900 text-lg font-black">All caught up</Text>
             <Text className="text-slate-500 mt-1 text-center">
-              {statusFilter === 'PENDING' ? 'No fuel requests waiting on confirmation.' : 'Nothing in this filter yet.'}
+              {q ? `Nothing matches "${searchQuery.trim()}".` : statusFilter === 'PENDING' ? 'No fuel requests waiting on confirmation.' : 'Nothing in this filter yet.'}
             </Text>
           </View>
         ) : (
@@ -587,7 +625,7 @@ export default function FuelApprovalsScreen() {
             </View>
             <Text className="text-slate-900 text-lg font-black">All caught up</Text>
             <Text className="text-slate-500 mt-1 text-center">
-              {statusFilter === 'PENDING' ? 'No fuel top-up requests waiting on you.' : 'Nothing in this filter yet.'}
+              {q ? `Nothing matches "${searchQuery.trim()}".` : statusFilter === 'PENDING' ? 'No fuel top-up requests waiting on you.' : 'Nothing in this filter yet.'}
             </Text>
           </View>
         ) : (

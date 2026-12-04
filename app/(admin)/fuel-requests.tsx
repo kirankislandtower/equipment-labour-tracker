@@ -7,6 +7,7 @@ import ExportCSVButton from '../../components/ExportCSVButton';
 import ConfirmModal from '../../components/ConfirmModal';
 import MessageModal, { MessageModalContent } from '../../components/MessageModal';
 import DatePickerModal from '../../components/DatePickerModal';
+import FuelSearchSummary, { fuelSearchText } from '../../components/FuelSearchSummary';
 import { getLocalDateString, getFirstOfMonthString } from '../../lib/dateUtils';
 
 type StatusFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -157,24 +158,20 @@ export default function FuelRequestsScreen() {
   useEffect(() => { fetchData(); }, [fromDate, toDate]);
 
   const rows = tab === 'topups' ? topups : confirmations;
-  const counts = {
-    ALL: rows.length,
-    PENDING: rows.filter(r => r.status === 'PENDING').length,
-    APPROVED: rows.filter(r => r.status === 'APPROVED').length,
-    REJECTED: rows.filter(r => r.status === 'REJECTED').length,
-  };
   const pendingConfirmations = confirmations.filter(r => r.status === 'PENDING').length;
   const pendingTopups = topups.filter(r => r.status === 'PENDING').length;
 
   const q = searchQuery.trim().toLowerCase();
-  const filtered = rows.filter(r => {
-    if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
-    if (!q) return true;
-    return (r.vehicle_number || '').toLowerCase().includes(q)
-      || (r.foreman_name || '').toLowerCase().includes(q)
-      || (r.job_name || '').toLowerCase().includes(q)
-      || (r.equipment_name || '').toLowerCase().includes(q);
-  });
+  // Search first (across every status), so the status pill counts and the
+  // search summary both describe the same matching set.
+  const searched = !q ? rows : rows.filter(r => fuelSearchText(r).includes(q));
+  const counts = {
+    ALL: searched.length,
+    PENDING: searched.filter(r => r.status === 'PENDING').length,
+    APPROVED: searched.filter(r => r.status === 'APPROVED').length,
+    REJECTED: searched.filter(r => r.status === 'REJECTED').length,
+  };
+  const filtered = searched.filter(r => statusFilter === 'ALL' || r.status === statusFilter);
 
   const csvData = filtered.map(r => ({
     Date: r.entry_date,
@@ -316,7 +313,7 @@ export default function FuelRequestsScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search by vehicle, equipment, foreman, or job..."
+            placeholder="Search vehicle no., equipment, foreman, job or supplier..."
             placeholderTextColor="#94a3b8"
             className="flex-1 ml-3 text-slate-900"
             style={{ outlineStyle: 'none' } as any}
@@ -327,6 +324,17 @@ export default function FuelRequestsScreen() {
             </TouchableOpacity>
           )}
         </View>
+
+        {!loading && (
+          <FuelSearchSummary
+            items={searched}
+            query={searchQuery}
+            fromDate={fromDate}
+            toDate={toDate}
+            onPick={setSearchQuery}
+            compact={isMobile}
+          />
+        )}
 
         {loading ? (
           <View className="py-20 items-center">
