@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Alert, TextInput, Modal, useWindowDimensions } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { Truck, Plus, X, User, Eye, EyeOff, Search, Check, KeyRound, FileText, Clock } from 'lucide-react-native';
+import { Truck, Plus, X, User, Eye, EyeOff, Search, Check, KeyRound, FileText, Clock, Trash2, RotateCcw } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
+import MessageModal, { MessageModalContent } from '../../components/MessageModal';
 
 const COMPANY_LABELS: Record<string, string> = { IST: 'IST', JAH: 'JAH', HYDRO: 'Hydro' };
 
@@ -12,7 +13,7 @@ export default function DriversScreen() {
   const [loading, setLoading] = useState(true);
   const [driversList, setDriversList] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'nologin' | 'loggedin' | 'notloggedin' | 'submitted' | 'notsubmitted'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'loggedin' | 'offline' | 'notloggedin' | 'submitted' | 'notsubmitted'>('all');
 
   // Same signal the Foreman screen uses: most recent attendance_logs row per
   // user with no LOGOUT after it means "currently logged in"; appearing in
@@ -43,6 +44,15 @@ export default function DriversScreen() {
   const [submissionHistoryList, setSubmissionHistoryList] = useState<any[]>([]);
   const [submissionHistoryLoading, setSubmissionHistoryLoading] = useState(false);
 
+  // Delete / restore a driver's login. Same soft delete as Delete Foreman:
+  // users.deleted_at is set, the login screen refuses that account, and the
+  // driver record plus every trip they logged stay untouched.
+  const [deleteLoginDriver, setDeleteLoginDriver] = useState<any>(null);
+  const [deletingLogin, setDeletingLogin] = useState(false);
+  const [restoringLogin, setRestoringLogin] = useState(false);
+  const [messageModal, setMessageModal] = useState<MessageModalContent | null>(null);
+  const [trashVisible, setTrashVisible] = useState(false);
+
   useEffect(() => {
     fetchDrivers();
     fetchLoginStatus();
@@ -57,7 +67,7 @@ export default function DriversScreen() {
       // select pulls that account's email (for the username) in the same query.
       const { data, error } = await supabase
         .from('internal_vehicle_drivers')
-        .select('id, name, company, is_active, user_id, users(email)')
+        .select('id, name, company, is_active, user_id, users(email, deleted_at)')
         .order('name');
       if (error) throw error;
       setDriversList(data || []);
@@ -258,16 +268,75 @@ export default function DriversScreen() {
     }
   };
 
-  const hasLogin = (d: any) => !!d.user_id;
-  const loggedInCount = driversList.filter((d) => hasLogin(d) && loggedInIds.has(d.user_id)).length;
-  const notLoggedInCount = driversList.filter((d) => hasLogin(d) && !everLoggedInIds.has(d.user_id)).length;
-  const submittedCount = driversList.filter((d) => hasLogin(d) && everSubmittedIds.has(d.user_id)).length;
-  const notSubmittedCount = driversList.filter((d) => hasLogin(d) && !everSubmittedIds.has(d.user_id)).length;
-  const noLoginCount = driversList.filter((d) => !hasLogin(d)).length;
+  // A driver whose login was deleted still keeps user_id (so it can be
+  // restored), but for every count/filter here they're treated as No Login.
+  const isLoginDeleted = (d: any) => !!d?.user_id && !!d?.users?.deleted_at;
+  const hasLogin = (d: any) => !!d?.user_id && !d?.users?.deleted_at;
 
-  const filteredDrivers = driversList.filter((d) => {
-    if (activeTab === 'nologin' && hasLogin(d)) return false;
+  const confirmDeleteLogin = async () => {
+    const d = deleteLoginDriver;
+    if (!d?.user_id) return;
+    setDeletingLogin(true);
+    try {
+      const deletedAt = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('users')
+        .update({ deleted_at: deletedAt })
+        .eq('id', d.user_id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('The login could not be updated. Please try again.');
+
+      setDriversList(prev => prev.map(x => x.id === d.id ? { ...x, users: { ...(x.users || {}), deleted_at: deletedAt } } : x));
+      setDeleteLoginDriver(null);
+      setSelectedDriver(null);
+      setMessageModal({ title: 'Login deleted', message: `${d.name} can no longer sign in. They've been moved to Trash, where you can restore the login anytime.` });
+    } catch (error: any) {
+      console.error(error);
+      setMessageModal({ title: 'Could not delete login', message: error.message || 'Please try again.' });
+    } finally {
+      setDeletingLogin(false);
+    }
+  };
+
+  const handleRestoreLogin = async (d: any) => {
+    if (!d?.user_id) return;
+    setRestoringLogin(true);
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .update({ deleted_at: null })
+        .eq('id', d.user_id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('The login could not be restored. Please try again.');
+
+      setDriversList(prev => prev.map(x => x.id === d.id ? { ...x, users: { ...(x.users || {}), deleted_at: null } } : x));
+      setSelectedDriver(null);
+      setMessageModal({ title: 'Login restored', message: `${d.name} can sign in again with the same username and password.` });
+    } catch (error: any) {
+      console.error(error);
+      setMessageModal({ title: 'Could not restore login', message: error.message || 'Please try again.' });
+    } finally {
+      setRestoringLogin(false);
+    }
+  };
+  // Drivers whose login was deleted drop out of the main list and every count;
+  // they only show in Trash, where the login can be restored.
+  const activeDrivers = driversList.filter((d) => !isLoginDeleted(d));
+  const trashedDrivers = driversList.filter((d) => isLoginDeleted(d));
+
+  const loggedInCount = activeDrivers.filter((d) => hasLogin(d) && loggedInIds.has(d.user_id)).length;
+  // Offline = has a login but isn't signed in right now: either signed out
+  // after using the app, or never logged in at all.
+  const offlineCount = activeDrivers.filter((d) => hasLogin(d) && !loggedInIds.has(d.user_id)).length;
+  const notLoggedInCount = activeDrivers.filter((d) => hasLogin(d) && !everLoggedInIds.has(d.user_id)).length;
+  const submittedCount = activeDrivers.filter((d) => hasLogin(d) && everSubmittedIds.has(d.user_id)).length;
+  const notSubmittedCount = activeDrivers.filter((d) => hasLogin(d) && !everSubmittedIds.has(d.user_id)).length;
+
+  const filteredDrivers = activeDrivers.filter((d) => {
     if (activeTab === 'loggedin' && (!hasLogin(d) || !loggedInIds.has(d.user_id))) return false;
+    if (activeTab === 'offline' && (!hasLogin(d) || loggedInIds.has(d.user_id))) return false;
     if (activeTab === 'notloggedin' && (!hasLogin(d) || everLoggedInIds.has(d.user_id))) return false;
     if (activeTab === 'submitted' && (!hasLogin(d) || !everSubmittedIds.has(d.user_id))) return false;
     if (activeTab === 'notsubmitted' && (!hasLogin(d) || everSubmittedIds.has(d.user_id))) return false;
@@ -278,10 +347,10 @@ export default function DriversScreen() {
   });
 
   const TABS: { key: typeof activeTab; label: string; count: number }[] = [
-    { key: 'all', label: 'All', count: driversList.length },
-    { key: 'nologin', label: 'No Login', count: noLoginCount },
-    { key: 'loggedin', label: 'Logged In', count: loggedInCount },
-    { key: 'notloggedin', label: 'Not Logged In', count: notLoggedInCount },
+    { key: 'all', label: 'All', count: activeDrivers.length },
+    { key: 'loggedin', label: 'Online Now', count: loggedInCount },
+    { key: 'offline', label: 'Offline', count: offlineCount },
+    { key: 'notloggedin', label: 'Never Logged In', count: notLoggedInCount },
     { key: 'submitted', label: 'Submitted', count: submittedCount },
     { key: 'notsubmitted', label: 'Not Submitted Yet', count: notSubmittedCount },
   ];
@@ -294,18 +363,32 @@ export default function DriversScreen() {
           <View className="flex-row items-center flex-wrap">
             <Text className={`text-slate-900 font-black tracking-tight mr-3 ${isMobile ? 'text-2xl' : 'text-3xl'}`}>Drivers</Text>
             <View className="bg-violet-100 px-3 py-1 rounded-full border border-violet-200">
-              <Text className="text-violet-700 font-bold text-xs">{driversList.length} Total</Text>
+              <Text className="text-violet-700 font-bold text-xs">{activeDrivers.length} Total</Text>
             </View>
           </View>
           <Text className="text-slate-500 mt-1">Create logins for drivers from the Drivers / Operators list, and track their access.</Text>
         </View>
-        <TouchableOpacity
-          onPress={() => setAddDriverModal(true)}
-          className={`bg-[#6d28d9] px-5 py-3 rounded-xl flex-row items-center active:opacity-80 ${isMobile ? 'justify-center' : ''}`}
-        >
-          <Plus size={20} color="#fff" />
-          <Text className="text-white font-bold ml-2">New Driver</Text>
-        </TouchableOpacity>
+        <View className={`flex-row items-center ${isMobile ? '' : ''}`} style={{ gap: 12 }}>
+          <TouchableOpacity
+            onPress={() => setTrashVisible(true)}
+            className={`bg-white border border-slate-200 px-4 py-3 rounded-xl flex-row items-center active:bg-slate-50 ${isMobile ? 'flex-1 justify-center' : ''}`}
+          >
+            <Trash2 size={18} color="#64748b" />
+            <Text className="text-slate-700 font-bold ml-2">Trash</Text>
+            {trashedDrivers.length > 0 && (
+              <View className="ml-2 px-2 py-0.5 rounded-full bg-red-50 border border-red-200">
+                <Text className="text-red-700 font-bold text-xs">{trashedDrivers.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setAddDriverModal(true)}
+            className={`bg-[#6d28d9] px-5 py-3 rounded-xl flex-row items-center active:opacity-80 ${isMobile ? 'flex-1 justify-center' : ''}`}
+          >
+            <Plus size={20} color="#fff" />
+            <Text className="text-white font-bold ml-2">New Driver</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -369,10 +452,10 @@ export default function DriversScreen() {
                   <Text className="text-slate-500 font-medium">
                     {searchQuery
                       ? `No drivers match "${searchQuery}".`
-                      : activeTab === 'nologin'
-                      ? 'Every driver already has a login.'
                       : activeTab === 'loggedin'
                       ? 'No drivers are currently logged in.'
+                      : activeTab === 'offline'
+                      ? 'Every driver with a login is signed in right now.'
                       : activeTab === 'notloggedin'
                       ? 'Everyone with a login has used it at least once.'
                       : activeTab === 'submitted'
@@ -428,7 +511,11 @@ export default function DriversScreen() {
                     )}
 
                     <View className={isMobile ? 'mb-3 self-start' : 'w-36 items-center'}>
-                      {!driverHasLogin ? (
+                      {isLoginDeleted(d) ? (
+                        <View className="px-2.5 py-1 rounded-full bg-red-50 border border-red-200">
+                          <Text className="text-[10px] font-bold uppercase tracking-wider text-red-700">Login Deleted</Text>
+                        </View>
+                      ) : !driverHasLogin ? (
                         <View className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200">
                           <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-500">No Login</Text>
                         </View>
@@ -444,9 +531,11 @@ export default function DriversScreen() {
                     </View>
 
                     <View className={isMobile ? '' : 'w-40 items-end'}>
-                      {driverHasLogin ? (
+                      {isLoginDeleted(d) ? (
+                        <Text className="text-red-400 text-xs text-right">Can't sign in</Text>
+                      ) : driverHasLogin ? (
                         <Text className="text-slate-400 text-xs text-right">
-                          {everLoggedInIds.has(d.user_id) ? (loggedInIds.has(d.user_id) ? 'Signed in now' : 'Has logged in') : 'Never logged in'}
+                          {everLoggedInIds.has(d.user_id) ? (loggedInIds.has(d.user_id) ? 'Signed in now' : 'Signed out') : 'Never logged in'}
                         </Text>
                       ) : (
                         <TouchableOpacity
@@ -473,7 +562,7 @@ export default function DriversScreen() {
             <View className="flex-row justify-between items-center mb-1">
               <View className="flex-1 pr-3">
                 <Text className="text-xl font-bold text-slate-900" numberOfLines={2}>{selectedDriver?.name}</Text>
-                {hasLogin(selectedDriver || {}) && (
+                {!!selectedDriver?.user_id && !!selectedDriver?.users?.email && (
                   <Text className="text-slate-500">{selectedDriver?.users?.email?.split('@')[0]}</Text>
                 )}
               </View>
@@ -489,7 +578,7 @@ export default function DriversScreen() {
               </View>
               <View className="flex-1 ml-2">
                 <Text className="text-xs font-bold text-slate-400 uppercase mb-1">Role</Text>
-                <Text className="text-slate-900 font-bold">{hasLogin(selectedDriver || {}) ? 'DRIVER' : 'No Login'}</Text>
+                <Text className={`font-bold ${isLoginDeleted(selectedDriver) ? 'text-red-700' : 'text-slate-900'}`}>{isLoginDeleted(selectedDriver) ? 'Login Deleted' : hasLogin(selectedDriver) ? 'DRIVER' : 'No Login'}</Text>
               </View>
             </View>
 
@@ -509,6 +598,41 @@ export default function DriversScreen() {
                 >
                   <Clock size={18} color="#1d4ed8" />
                   <Text className="text-blue-700 font-bold ml-2">View Login History</Text>
+                </TouchableOpacity>
+
+                <View className="mt-5 pt-5 border-t border-slate-100">
+                  <TouchableOpacity
+                    onPress={() => setDeleteLoginDriver(selectedDriver)}
+                    className="flex-row items-center justify-center py-3.5 rounded-lg border border-red-200 bg-red-50 active:bg-red-100"
+                  >
+                    <Trash2 size={18} color="#dc2626" />
+                    <Text className="text-red-700 font-bold ml-2">Delete Login</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : isLoginDeleted(selectedDriver) ? (
+              <>
+                <Text className="text-slate-500 text-sm mb-4 text-center">
+                  This driver's login was deleted, so they can't sign in. Their old trips are kept.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => handleRestoreLogin(selectedDriver)}
+                  disabled={restoringLogin}
+                  className={`flex-row items-center justify-center mb-3 py-3.5 rounded-lg border border-green-200 bg-green-50 active:bg-green-100 ${restoringLogin ? 'opacity-70' : ''}`}
+                >
+                  {restoringLogin ? <ActivityIndicator size="small" color="#16a34a" /> : (
+                    <>
+                      <RotateCcw size={18} color="#16a34a" />
+                      <Text className="text-green-700 font-bold ml-2">Restore Login</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openSubmissionHistory(selectedDriver)}
+                  className="flex-row items-center justify-center py-3.5 rounded-lg border border-violet-200 bg-violet-50 active:bg-violet-100"
+                >
+                  <FileText size={18} color="#6d28d9" />
+                  <Text className="text-violet-700 font-bold ml-2">View Submission History</Text>
                 </TouchableOpacity>
               </>
             ) : (
@@ -637,6 +761,84 @@ export default function DriversScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Delete Login Confirmation */}
+      <Modal visible={!!deleteLoginDriver} transparent animationType="fade" onRequestClose={() => setDeleteLoginDriver(null)}>
+        <View className="flex-1 bg-black/50 justify-center items-center p-8">
+          <View className="bg-white w-full max-w-sm rounded-2xl p-6 shadow-xl items-center">
+            <View className="bg-red-100 p-4 rounded-full mb-4">
+              <Trash2 size={32} color="#ef4444" />
+            </View>
+            <Text className="text-xl font-black text-slate-900 mb-2 text-center">Delete login for {deleteLoginDriver?.name}?</Text>
+            <Text className="text-slate-500 text-center mb-6">
+              {deleteLoginDriver?.users?.email ? `"${deleteLoginDriver.users.email.split('@')[0]}" ` : 'This login '}won't be able to sign in anymore. The driver moves to Trash and their old trips are kept. You can restore the login anytime from Trash.
+            </Text>
+            <View className="flex-row gap-3 w-full">
+              <TouchableOpacity
+                onPress={() => setDeleteLoginDriver(null)}
+                disabled={deletingLogin}
+                className="flex-1 bg-slate-100 border border-slate-200 py-3 rounded-xl items-center active:bg-slate-200"
+              >
+                <Text className="text-slate-700 font-bold">Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={confirmDeleteLogin}
+                disabled={deletingLogin}
+                className={`flex-1 ${deletingLogin ? 'bg-red-400' : 'bg-red-500'} py-3 rounded-xl items-center flex-row justify-center active:bg-red-600`}
+              >
+                {deletingLogin ? <ActivityIndicator color="#ffffff" /> : <Text className="text-white font-bold">Delete</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Trash -- drivers whose login was deleted */}
+      <Modal visible={trashVisible} transparent animationType="slide" onRequestClose={() => setTrashVisible(false)}>
+        <View className="flex-1 bg-slate-900/60 justify-end">
+          <View className="bg-white rounded-t-[32px] p-6 h-[80%]">
+            <View className="flex-row justify-between items-center mb-2">
+              <Text className="text-2xl font-black text-slate-900">Trash</Text>
+              <TouchableOpacity onPress={() => setTrashVisible(false)} className="bg-slate-100 p-2 rounded-full active:bg-slate-200">
+                <X size={20} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <Text className="text-slate-500 font-medium mb-4">Drivers whose login was deleted. They can't sign in until restored.</Text>
+
+            {trashedDrivers.length === 0 ? (
+              <View className="py-16 items-center">
+                <Text className="text-slate-500 font-medium">Trash is empty.</Text>
+              </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+                {trashedDrivers.map((d) => (
+                  <View key={d.id} className="flex-row items-center justify-between p-4 rounded-2xl border border-slate-100 bg-slate-50 mb-3">
+                    <View className="flex-1 pr-3">
+                      <Text className="text-slate-900 font-bold">{d.name}</Text>
+                      <Text className="text-slate-500 text-sm">
+                        {d.users?.email ? d.users.email.split('@')[0] : '—'} · {COMPANY_LABELS[d.company] || d.company || 'N/A'}
+                      </Text>
+                      {!!d.users?.deleted_at && (
+                        <Text className="text-slate-400 text-xs mt-1">Deleted {new Date(d.users.deleted_at).toLocaleDateString()}</Text>
+                      )}
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => handleRestoreLogin(d)}
+                      disabled={restoringLogin}
+                      className={`flex-row items-center px-3.5 py-2.5 rounded-lg border border-green-200 bg-green-50 active:bg-green-100 ${restoringLogin ? 'opacity-70' : ''}`}
+                    >
+                      <RotateCcw size={16} color="#16a34a" />
+                      <Text className="text-green-700 font-bold ml-1.5 text-sm">Restore</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      <MessageModal content={messageModal} onDismiss={() => setMessageModal(null)} />
 
       {/* New Driver Modal */}
       <Modal visible={addDriverModal} transparent animationType="fade">
