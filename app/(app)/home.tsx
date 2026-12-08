@@ -174,7 +174,9 @@ export default function HomeScreen() {
       </View>
 
       <View className="px-6 pt-6 pb-32">
-        {isStore && pendingFuelApprovals > 0 && (
+        {/* Always shown for Store -- it's the only way into Fuel Approvals
+            (history + search included), even when nothing is pending. */}
+        {isStore && (
           <TouchableOpacity
             onPress={() => router.push('/(app)/fuel-approvals')}
             className="flex-row items-center bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-3 active:opacity-80"
@@ -184,9 +186,13 @@ export default function HomeScreen() {
             </View>
             <View className="flex-1">
               <Text className="text-blue-900 font-outfit-bold text-[15px]">
-                {pendingFuelApprovals} Fuel Request{pendingFuelApprovals === 1 ? '' : 's'} Waiting on You
+                {pendingFuelApprovals > 0
+                  ? `${pendingFuelApprovals} Fuel Request${pendingFuelApprovals === 1 ? '' : 's'} Waiting on You`
+                  : 'Fuel Requests'}
               </Text>
-              <Text className="text-blue-700 font-outfit-medium text-xs mt-0.5">Tap to review and confirm liters</Text>
+              <Text className="text-blue-700 font-outfit-medium text-xs mt-0.5">
+                {pendingFuelApprovals > 0 ? 'Tap to review and confirm liters' : 'Nothing pending · tap to see history and search'}
+              </Text>
             </View>
             <ChevronRight size={20} color="#1d4ed8" />
           </TouchableOpacity>
