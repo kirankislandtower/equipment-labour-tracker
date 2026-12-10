@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, useWindowDimensions, Platform, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Calendar, Briefcase, Building2, BarChart3, X, Check, Search } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { getLocalDateString, getFirstOfMonthString, formatSubmittedAt } from '../../lib/dateUtils';
@@ -76,9 +77,9 @@ export default function UsageReports() {
     setLoading(true);
     try {
       const [equipRes, labourRes, materialRes] = await Promise.all([
-        supabase.from('equipment_entries').select('*, jobs:job_id(job_number, job_name), equipment_master(equipment_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
-        supabase.from('labour_entries').select('*, jobs:job_id(job_number, job_name), labour_designations(designation_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
-        supabase.from('material_transfers').select('*, from_job:from_job_id(job_number, job_name), to_job:to_job_id(job_number, job_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
+        fetchAll(supabase.from('equipment_entries').select('*, jobs:job_id(job_number, job_name), equipment_master(equipment_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
+        fetchAll(supabase.from('labour_entries').select('*, jobs:job_id(job_number, job_name), labour_designations(designation_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
+        fetchAll(supabase.from('material_transfers').select('*, from_job:from_job_id(job_number, job_name), to_job:to_job_id(job_number, job_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
       ]);
 
       if (equipRes.error) console.error('Error fetching equipment entries for reports:', equipRes.error);

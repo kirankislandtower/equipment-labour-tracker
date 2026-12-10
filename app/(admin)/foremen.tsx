@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, useWindowDimensions, Platform, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Calendar, User, Users, Clock, CheckCircle, XCircle, ChevronRight, Activity, X, Check, Search } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { getLocalDateString, formatSubmittedAt } from '../../lib/dateUtils';
@@ -64,9 +65,9 @@ export default function ForemanReports() {
     setLoading(true);
     try {
       const [equipRes, labourRes, materialRes] = await Promise.all([
-        supabase.from('equipment_entries').select('*, jobs:job_id(job_number, job_name), equipment_master(equipment_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
-        supabase.from('labour_entries').select('*, jobs:job_id(job_number, job_name), labour_designations(designation_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
-        supabase.from('material_transfers').select('*, from_job:from_job_id(job_number, job_name), to_job:to_job_id(job_number, job_name)').gte('entry_date', fromDate).lte('entry_date', toDate),
+        fetchAll(supabase.from('equipment_entries').select('*, jobs:job_id(job_number, job_name), equipment_master(equipment_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
+        fetchAll(supabase.from('labour_entries').select('*, jobs:job_id(job_number, job_name), labour_designations(designation_name), suppliers(supplier_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
+        fetchAll(supabase.from('material_transfers').select('*, from_job:from_job_id(job_number, job_name), to_job:to_job_id(job_number, job_name)').gte('entry_date', fromDate).lte('entry_date', toDate)),
         new Promise(resolve => setTimeout(resolve, 300))
       ]);
 

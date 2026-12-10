@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Alert, Platform, Modal, Image, TextInput, useWindowDimensions, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Check, X, Download, Filter, Image as ImageIcon, Building2, Truck, HardHat, Calendar, Clock, AlertCircle } from 'lucide-react-native';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
@@ -98,7 +99,7 @@ export default function AdminMaterials() {
       // Status filter is applied client-side (see statusCounts/filteredEntries below)
       // so all status counts can be shown on the filter pills at once.
 
-      const { data, error } = await query;
+      const { data, error } = await fetchAll(query);
       if (error) throw error;
       setEntries(data || []);
     } catch (error) {

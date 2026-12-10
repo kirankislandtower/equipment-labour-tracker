@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, StatusBar, Platform, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Truck, Users, CheckCircle, Clock, ChevronRight, LayoutDashboard, Calendar, Filter, CloudCog, AlertTriangle } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -191,32 +192,24 @@ export default function AdminDashboard() {
   const fetchStats = async () => {
     setLoading(true);
     try {
-      let equipQuery = supabase.from('equipment_entries').select('status');
-      let labourQuery = supabase.from('labour_entries').select('status');
-      
-      if (fromDate) {
-        equipQuery = equipQuery.gte('entry_date', fromDate);
-        labourQuery = labourQuery.gte('entry_date', fromDate);
-      }
-      if (toDate) {
-        equipQuery = equipQuery.lte('entry_date', toDate);
-        labourQuery = labourQuery.lte('entry_date', toDate);
-      }
+      // Count on the server (head + exact count) instead of downloading rows:
+      // a plain select stops at Supabase's 1000-row cap, which froze these
+      // numbers at ~1000 for long date ranges.
+      const countOf = async (table: string, status: string) => {
+        let q = supabase.from(table).select('id', { count: 'exact', head: true }).eq('status', status);
+        if (fromDate) q = q.gte('entry_date', fromDate);
+        if (toDate) q = q.lte('entry_date', toDate);
+        const { count, error } = await q;
+        if (error) throw error;
+        return count || 0;
+      };
 
-      const { data: equipData } = await equipQuery;
-      const { data: labourData } = await labourQuery;
-
-      let pe = 0, ae = 0, pl = 0, al = 0;
-
-      equipData?.forEach(e => {
-        if (e.status === 'SUBMITTED') pe++;
-        if (e.status === 'APPROVED') ae++;
-      });
-
-      labourData?.forEach(l => {
-        if (l.status === 'SUBMITTED') pl++;
-        if (l.status === 'APPROVED') al++;
-      });
+      const [pe, ae, pl, al] = await Promise.all([
+        countOf('equipment_entries', 'SUBMITTED'),
+        countOf('equipment_entries', 'APPROVED'),
+        countOf('labour_entries', 'SUBMITTED'),
+        countOf('labour_entries', 'APPROVED'),
+      ]);
 
       setStats({
         pendingEquipment: pe,
@@ -271,8 +264,8 @@ export default function AdminDashboard() {
         labourQuery = labourQuery.lte('entry_date', toDate);
       }
 
-      const { data: equipData, error: eErr } = await equipQuery;
-      const { data: labourData, error: lErr } = await labourQuery;
+      const { data: equipData, error: eErr } = await fetchAll(equipQuery);
+      const { data: labourData, error: lErr } = await fetchAll(labourQuery);
 
       if (eErr || lErr) throw new Error('Failed to fetch data for export.');
 

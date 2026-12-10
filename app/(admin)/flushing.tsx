@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Platform, Modal, Image, TextInput, useWindowDimensions, Alert, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Check, X, Download, Filter, Image as ImageIcon, Calendar, AlertTriangle } from 'lucide-react-native';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
@@ -101,7 +102,7 @@ export default function AdminFlushing() {
       // Status filter is applied client-side (see statusCounts/filteredEntries below)
       // so all status counts can be shown on the filter pills at once.
 
-      const { data, error } = await query;
+      const { data, error } = await fetchAll(query);
       if (error) throw error;
       setEntries(data || []);
     } catch (error) {

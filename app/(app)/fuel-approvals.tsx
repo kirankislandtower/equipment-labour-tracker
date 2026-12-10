@@ -6,6 +6,7 @@ import { ArrowLeft, Fuel, CheckCircle2, XCircle, Check, X, Calendar, Search } fr
 import { useAuth } from '../../lib/auth';
 import { FadeInUp, AnimatedPressable } from '../../components/Animations';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { isStoreForeman } from '../../lib/foremanFlags';
 import { getLocalDateString, getFirstOfMonthString } from '../../lib/dateUtils';
 import DatePickerModal from '../../components/DatePickerModal';
@@ -126,26 +127,26 @@ export default function FuelApprovalsScreen() {
       }
 
       const [eq, fl, tu] = await Promise.all([
-        supabase
+        fetchAll(supabase
           .from('equipment_entries')
           .select('id, entry_date, vehicle_number, foreman_name, fuel_quantity, fuel_unit, fuel_approval_status, fuel_approved_by, fuel_approved_at, fuel_rejection_reason, equipment_master:equipment_master_id (equipment_name), jobs:job_id (job_name)')
           .not('fuel_approval_status', 'is', null)
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
-          .order('entry_date', { ascending: false }),
-        supabase
+          .order('entry_date', { ascending: false })),
+        fetchAll(supabase
           .from('flushing_entries')
           .select('id, entry_date, vehicle_number, foreman_name, fuel_quantity, fuel_unit, fuel_approval_status, fuel_approved_by, fuel_approved_at, fuel_rejection_reason, equipment_master:equipment_master_id (equipment_name), jobs:job_id (job_name)')
           .not('fuel_approval_status', 'is', null)
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
-          .order('entry_date', { ascending: false }),
-        supabase
+          .order('entry_date', { ascending: false })),
+        fetchAll(supabase
           .from('fuel_topup_requests')
           .select('id, entry_date, vehicle_number, foreman_name, quantity, unit, remarks, photo_url, status, approved_by, approved_at, rejection_reason, jobs:job_id (job_name), equipment_master:equipment_master_id (equipment_name), suppliers:supplier_id (supplier_name)')
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
-          .order('entry_date', { ascending: false }),
+          .order('entry_date', { ascending: false })),
       ]);
 
       const toRow = (type: keyof typeof TABLES) => (e: any): PendingRequest => ({

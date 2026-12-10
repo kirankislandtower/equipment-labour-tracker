@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Alert, TextInput, Modal, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { openWhatsApp } from '../../lib/whatsapp';
 import { Users, Plus, X, User, Eye, EyeOff, Search, Phone, Check, MessageCircle, FileText, Trash2, RotateCcw, AlertCircle, Clock, LogIn, LogOut } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
@@ -82,10 +83,10 @@ export default function EmployeesScreen() {
 
   const fetchLoginStatus = async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await fetchAll(supabase
         .from('attendance_logs')
         .select('user_id, action, created_at')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
       if (error) throw error;
 
       const seen = new Set<string>();
@@ -104,9 +105,9 @@ export default function EmployeesScreen() {
   const fetchSubmissionStatus = async () => {
     try {
       const [equipRes, labourRes, materialRes] = await Promise.all([
-        supabase.from('equipment_entries').select('created_by'),
-        supabase.from('labour_entries').select('created_by'),
-        supabase.from('material_transfers').select('created_by'),
+        fetchAll(supabase.from('equipment_entries').select('created_by')),
+        fetchAll(supabase.from('labour_entries').select('created_by')),
+        fetchAll(supabase.from('material_transfers').select('created_by')),
       ]);
 
       const submitted = new Set<string>();
@@ -283,11 +284,11 @@ export default function EmployeesScreen() {
     setLoginHistoryVisible(true);
     setLoginHistoryLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await fetchAll(supabase
         .from('attendance_logs')
         .select('action, created_at')
         .eq('user_id', u.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
       if (error) throw error;
       setLoginHistoryList(data || []);
     } catch (error: any) {

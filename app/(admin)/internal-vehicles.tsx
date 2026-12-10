@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Platform, Modal, TextInput, useWindowDimensions, Alert, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Check, X, Download, Calendar, AlertTriangle } from 'lucide-react-native';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
@@ -130,7 +131,7 @@ export default function AdminInternalVehicles() {
         query = query.eq('company', companyFilter);
       }
 
-      const { data, error } = await query;
+      const { data, error } = await fetchAll(query);
       if (error) throw error;
       setEntries(data || []);
     } catch (error) {

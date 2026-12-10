@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, useWindowDimensions, Platform, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Calendar, ChevronDown, Check, X, FileText, Calculator, AlertCircle, CheckCircle2, Search } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { getLocalDateString, getFirstOfMonthString } from '../../lib/dateUtils';
@@ -139,22 +140,22 @@ export default function InvoiceReconciler() {
     setReconciling(true);
     try {
       // Fetch APPROVED equipment entries
-      const { data: equipData } = await supabase
+      const { data: equipData } = await fetchAll(supabase
         .from('equipment_entries')
         .select('working_hours')
         .eq('supplier_id', selectedSupplier)
         .eq('status', 'APPROVED')
         .gte('entry_date', fromDate)
-        .lte('entry_date', toDate);
+        .lte('entry_date', toDate));
 
       // Fetch APPROVED labour entries
-      const { data: labourData } = await supabase
+      const { data: labourData } = await fetchAll(supabase
         .from('labour_entries')
         .select('total_working_hours')
         .eq('supplier_id', selectedSupplier)
         .eq('status', 'APPROVED')
         .gte('entry_date', fromDate)
-        .lte('entry_date', toDate);
+        .lte('entry_date', toDate));
 
       let eqHrs = 0;
       if (equipData) {

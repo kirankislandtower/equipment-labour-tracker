@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Platform, Modal, Image, TextInput, useWindowDimensions, Alert, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
-import { Check, X, Download, Filter, Image as ImageIcon, Calendar, AlertTriangle } from 'lucide-react-native';
+import { fetchAll } from '../../lib/fetchAll';
+import { Check, X, Download, Filter, Image as ImageIcon, Calendar, AlertTriangle, Search } from 'lucide-react-native';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -33,6 +34,7 @@ export default function AdminEquipment() {
   const [toDate, setToDate] = useState(todayStr);
   const [jobs, setJobs] = useState<JobOption[]>([]);
   const [jobFilter, setJobFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [showFromPicker, setShowFromPicker] = useState(false);
   const [showToPicker, setShowToPicker] = useState(false);
 
@@ -100,7 +102,7 @@ export default function AdminEquipment() {
 
       // Status filter is applied client-side (see statusCounts/filteredEntries below)
       // so all status counts can be shown on the filter pills at once.
-      const { data, error } = await query;
+      const { data, error } = await fetchAll(query);
       if (error) throw error;
       setEntries(data || []);
     } catch (error) {
@@ -251,13 +253,24 @@ export default function AdminEquipment() {
     );
   };
 
+  // Free-text search across foreman, vehicle, equipment, supplier and job
+  // (number or name). Applied before the status pills so their counts match.
+  const q = searchQuery.trim().toLowerCase();
+  const searchedEntries = !q ? entries : entries.filter(e =>
+    [
+      e.foreman_name, e.vehicle_number, e.supplier_timesheet_number,
+      e.equipment_master?.equipment_name, e.suppliers?.supplier_name,
+      e.jobs?.job_number, e.jobs?.job_name,
+      e.assigned_job?.job_number, e.assigned_job?.job_name,
+    ].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
   const statusCounts = {
-    SUBMITTED: entries.filter(e => e.status === 'SUBMITTED').length,
-    APPROVED: entries.filter(e => e.status === 'APPROVED').length,
-    REJECTED: entries.filter(e => e.status === 'REJECTED').length,
-    ALL: entries.length,
+    SUBMITTED: searchedEntries.filter(e => e.status === 'SUBMITTED').length,
+    APPROVED: searchedEntries.filter(e => e.status === 'APPROVED').length,
+    REJECTED: searchedEntries.filter(e => e.status === 'REJECTED').length,
+    ALL: searchedEntries.length,
   };
-  const filteredEntries = statusFilter === 'ALL' ? entries : entries.filter(e => e.status === statusFilter);
+  const filteredEntries = statusFilter === 'ALL' ? searchedEntries : searchedEntries.filter(e => e.status === statusFilter);
 
   const scrollViewRef = useRef<ScrollView>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -439,6 +452,23 @@ export default function AdminEquipment() {
           )}
         </View>
 
+        <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 mb-4" style={{ minHeight: 52 }}>
+          <Search size={18} color="#64748b" />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search foreman, vehicle no., equipment, supplier or job no."
+            placeholderTextColor="#94a3b8"
+            className="flex-1 ml-3 text-slate-900 text-base py-3"
+            style={Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined}
+          />
+          {!!searchQuery && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1.5 rounded-full bg-slate-100 active:bg-slate-200">
+              <X size={14} color="#475569" />
+            </TouchableOpacity>
+          )}
+        </View>
+
         <View className={`flex-row ${isMobile ? 'flex-wrap gap-2' : 'gap-x-2'}`}>
           {['SUBMITTED', 'APPROVED', 'REJECTED', 'ALL'].map((filter) => (
             <TouchableOpacity
@@ -473,7 +503,7 @@ export default function AdminEquipment() {
             <View className="flex-col">
               {filteredEntries.length === 0 ? (
                 <View className="py-20 items-center">
-                  <Text className="text-slate-500 font-medium">No entries found for this status.</Text>
+                  <Text className="text-slate-500 font-medium">{q ? `Nothing matches "${searchQuery.trim()}"` : 'No entries found for this status.'}</Text>
                 </View>
               ) : (
                 filteredEntries.map((entry, index) => (

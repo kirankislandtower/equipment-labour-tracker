@@ -3,6 +3,7 @@ import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, TextInput,
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { getLocalDateString, getFirstOfMonthString } from '../../lib/dateUtils';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { FileText, Search, X, Check, ChevronDown, CheckCircle2, RotateCcw, Download } from 'lucide-react-native';
@@ -143,7 +144,7 @@ export default function FlushingInvoiceTracking() {
       if (supplierId) query = query.eq('supplier_id', supplierId);
 
       const [entriesRes, suppliersRes] = await Promise.all([
-        query,
+        fetchAll(query),
         supabase.from('suppliers').select('id, supplier_name').order('supplier_name'),
       ]);
       if (entriesRes.error) throw entriesRes.error;

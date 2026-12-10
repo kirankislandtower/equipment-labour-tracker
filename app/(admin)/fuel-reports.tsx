@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, TextInput } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Fuel, ChevronLeft, ChevronRight, Search, ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
 import ExportCSVButton from '../../components/ExportCSVButton';
@@ -123,8 +124,8 @@ export default function FuelReportsScreen() {
 
       const selectCols = 'job_id, entry_date, fuel_quantity, fuel_unit, fuel_approval_status, jobs:job_id (job_number, job_name, company)';
       const [eq, fl] = await Promise.all([
-        supabase.from('equipment_entries').select(selectCols).eq('fuel_provided', true).gte('entry_date', fromStr).lte('entry_date', toStr),
-        supabase.from('flushing_entries').select(selectCols).eq('fuel_provided', true).gte('entry_date', fromStr).lte('entry_date', toStr),
+        fetchAll(supabase.from('equipment_entries').select(selectCols).eq('fuel_provided', true).gte('entry_date', fromStr).lte('entry_date', toStr)),
+        fetchAll(supabase.from('flushing_entries').select(selectCols).eq('fuel_provided', true).gte('entry_date', fromStr).lte('entry_date', toStr)),
       ]);
 
       const allRows = [...(eq.data || []), ...(fl.data || [])];

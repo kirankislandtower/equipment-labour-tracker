@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, TextInput, Modal, useWindowDimensions, KeyboardAvoidingView, Platform, Image, Linking } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Fuel, Search, X, Check, XCircle, Calendar } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
 import ExportCSVButton from '../../components/ExportCSVButton';
@@ -80,27 +81,27 @@ export default function FuelRequestsScreen() {
     setLoading(true);
     try {
       const [tu, eq, fl] = await Promise.all([
-        supabase
+        fetchAll(supabase
           .from('fuel_topup_requests')
           .select('*, jobs:job_id (job_name), equipment_master:equipment_master_id (equipment_name), suppliers:supplier_id (supplier_name)')
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
           .order('entry_date', { ascending: false })
-          .order('created_at', { ascending: false }),
-        supabase
+          .order('created_at', { ascending: false })),
+        fetchAll(supabase
           .from('equipment_entries')
           .select('*, equipment_master:equipment_master_id (equipment_name), jobs:job_id (job_name)')
           .not('fuel_approval_status', 'is', null)
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
-          .order('entry_date', { ascending: false }),
-        supabase
+          .order('entry_date', { ascending: false })),
+        fetchAll(supabase
           .from('flushing_entries')
           .select('*, equipment_master:equipment_master_id (equipment_name), jobs:job_id (job_name)')
           .not('fuel_approval_status', 'is', null)
           .gte('entry_date', fromDate)
           .lte('entry_date', toDate)
-          .order('entry_date', { ascending: false }),
+          .order('entry_date', { ascending: false })),
       ]);
       const failed = [tu, eq, fl].find(r => r.error);
       if (failed) throw failed.error;

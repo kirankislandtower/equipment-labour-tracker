@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Alert, TextInput, Modal, useWindowDimensions } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { fetchAll } from '../../lib/fetchAll';
 import { Truck, Plus, X, User, Eye, EyeOff, Search, Check, KeyRound, FileText, Clock, Trash2, RotateCcw } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
 import MessageModal, { MessageModalContent } from '../../components/MessageModal';
@@ -81,10 +82,10 @@ export default function DriversScreen() {
 
   const fetchLoginStatus = async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await fetchAll(supabase
         .from('attendance_logs')
         .select('user_id, action, created_at')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
       if (error) throw error;
 
       const seen = new Set<string>();
@@ -105,7 +106,7 @@ export default function DriversScreen() {
 
   const fetchSubmissionStatus = async () => {
     try {
-      const { data, error } = await supabase.from('internal_vehicle_entries').select('created_by');
+      const { data, error } = await fetchAll(supabase.from('internal_vehicle_entries').select('created_by'));
       if (error) throw error;
       const submitted = new Set<string>();
       (data || []).forEach((row: any) => {
@@ -152,11 +153,11 @@ export default function DriversScreen() {
     setLoginHistoryVisible(true);
     setLoginHistoryLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await fetchAll(supabase
         .from('attendance_logs')
         .select('action, created_at')
         .eq('user_id', driver.user_id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
       if (error) throw error;
       setLoginHistoryList(data || []);
     } catch (error: any) {
