@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ae.islandtoweruae.tracker",
+      "sha256_cert_fingerprints": ["5D:3C:C9:27:6F:59:27:73:ED:FF:4A:33:98:05:3B:C3:20:EE:FF:C6:E4:97:66:82:BD:9B:8F:4A:0B:40:FB:3D"]
+    }
+  }
+]
