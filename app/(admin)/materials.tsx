@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Alert, Platform, Modal, Image, TextInput, useWindowDimensions, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { fetchAll } from '../../lib/fetchAll';
-import { Check, X, Download, Filter, Image as ImageIcon, Building2, Truck, HardHat, Calendar, Clock, AlertCircle } from 'lucide-react-native';
+import { Check, X, Download, Filter, Image as ImageIcon, Building2, Truck, HardHat, Calendar, Clock, AlertCircle, Search } from 'lucide-react-native';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -33,6 +33,7 @@ export default function AdminMaterials() {
   const [toDate, setToDate] = useState(todayStr);
   const [jobs, setJobs] = useState<JobOption[]>([]);
   const [jobFilter, setJobFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [showFromPicker, setShowFromPicker] = useState(false);
   const [showToPicker, setShowToPicker] = useState(false);
 
@@ -219,13 +220,23 @@ export default function AdminMaterials() {
     );
   };
 
+  // Free-text search across material, vehicle, foreman, remarks and from/to job (number or name).
+  // Applied before the status pills so their counts match.
+  const q = searchQuery.trim().toLowerCase();
+  const searchedEntries = !q ? entries : entries.filter(e =>
+    [
+      e.material_description, e.vehicle_number, e.foreman_name, e.remarks,
+      e.from_job?.job_number, e.from_job?.job_name,
+      e.to_job?.job_number, e.to_job?.job_name,
+    ].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
   const statusCounts = {
-    SUBMITTED: entries.filter(e => e.status === 'SUBMITTED').length,
-    APPROVED: entries.filter(e => e.status === 'APPROVED').length,
-    REJECTED: entries.filter(e => e.status === 'REJECTED').length,
-    ALL: entries.length,
+    SUBMITTED: searchedEntries.filter(e => e.status === 'SUBMITTED').length,
+    APPROVED: searchedEntries.filter(e => e.status === 'APPROVED').length,
+    REJECTED: searchedEntries.filter(e => e.status === 'REJECTED').length,
+    ALL: searchedEntries.length,
   };
-  const filteredEntries = statusFilter === 'ALL' ? entries : entries.filter(e => e.status === statusFilter);
+  const filteredEntries = statusFilter === 'ALL' ? searchedEntries : searchedEntries.filter(e => e.status === statusFilter);
 
   const scrollViewRef = useRef<ScrollView>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -496,6 +507,23 @@ export default function AdminMaterials() {
       {/* Sticky: stays pinned at the top once scrolled past, while the table keeps scrolling underneath it */}
       <View style={{ position: 'sticky' as any, top: 0, zIndex: 10, backgroundColor: '#f8fafc', paddingTop: 8, paddingBottom: 8 }}>
       <View className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+        <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 mb-4" style={{ minHeight: 52 }}>
+          <Search size={18} color="#64748b" />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search material, vehicle no., foreman or job no."
+            placeholderTextColor="#94a3b8"
+            className="flex-1 ml-3 text-slate-900 text-base py-3"
+            style={Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : undefined}
+          />
+          {!!searchQuery && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1.5 rounded-full bg-slate-100 active:bg-slate-200">
+              <X size={14} color="#475569" />
+            </TouchableOpacity>
+          )}
+        </View>
+
         <View className={`flex-row ${isMobile ? 'flex-col gap-y-4' : 'items-center justify-between'}`}>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className={`flex-row ${isMobile ? '-mx-4 px-4' : ''}`}>
@@ -602,7 +630,7 @@ export default function AdminMaterials() {
           </View>
           <Text className="text-xl font-bold text-slate-700 mb-1">No Entries Found</Text>
           <Text className="text-slate-500 text-center max-w-sm">
-            Try adjusting your date range or status filters to find what you're looking for.
+            {q ? `Nothing matches "${searchQuery.trim()}".` : "Try adjusting your date range or status filters to find what you're looking for."}
           </Text>
         </View>
       ) : (
