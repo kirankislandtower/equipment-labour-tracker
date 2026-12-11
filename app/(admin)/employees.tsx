@@ -6,12 +6,15 @@ import { fetchAll } from '../../lib/fetchAll';
 import { openWhatsApp } from '../../lib/whatsapp';
 import { Users, Plus, X, User, Eye, EyeOff, Search, Phone, Check, MessageCircle, FileText, Trash2, RotateCcw, AlertCircle, Clock, LogIn, LogOut } from 'lucide-react-native';
 import { FadeInUp } from '../../components/Animations';
+import MessageModal, { MessageModalContent } from '../../components/MessageModal';
 
 export default function EmployeesScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const [loading, setLoading] = useState(true);
+  // Alert.alert is a no-op on web (where admin runs), so messages go through this modal.
+  const [messageModal, setMessageModal] = useState<MessageModalContent | null>(null);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'loggedin' | 'notloggedin' | 'submitted' | 'notsubmitted'>('all');
@@ -75,7 +78,7 @@ export default function EmployeesScreen() {
       setUsersList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to fetch users');
+      setMessageModal({ title: 'Error', message: 'Failed to fetch users' });
     } finally {
       setLoading(false);
     }
@@ -124,7 +127,7 @@ export default function EmployeesScreen() {
 
   const handleCreateUser = async () => {
     if (!form.username || !form.password || !form.fullName) {
-      Alert.alert('Validation', 'Please fill in all fields.');
+      setMessageModal({ title: 'Validation', message: 'Please fill in all fields.' });
       return;
     }
 
@@ -161,7 +164,7 @@ export default function EmployeesScreen() {
         throw new Error(result.msg || result.error_description || 'Failed to create user');
       }
 
-      Alert.alert('Success', 'Foreman account created successfully!');
+      setMessageModal({ tone: 'success', title: 'Success', message: 'Foreman account created successfully!' });
       setAddModal(false);
       setShowPassword(false);
       setForm({ username: '', fullName: '', password: '' });
@@ -170,7 +173,7 @@ export default function EmployeesScreen() {
       
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', error.message || 'Could not create user');
+      setMessageModal({ title: 'Error', message: error.message || 'Could not create user' });
     } finally {
       setIsSubmitting(false);
     }
@@ -213,7 +216,7 @@ export default function EmployeesScreen() {
       setSelectedUser(null);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to save foreman details');
+      setMessageModal({ title: 'Error', message: 'Failed to save foreman details' });
     } finally {
       setSavingPhone(false);
     }
@@ -234,7 +237,7 @@ export default function EmployeesScreen() {
       setSelectedUser(null);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to delete foreman');
+      setMessageModal({ title: 'Error', message: 'Failed to delete foreman' });
     } finally {
       setDeletingForeman(false);
     }
@@ -254,7 +257,7 @@ export default function EmployeesScreen() {
       setTrashList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to load trash');
+      setMessageModal({ title: 'Error', message: 'Failed to load trash' });
     } finally {
       setTrashLoading(false);
     }
@@ -273,7 +276,7 @@ export default function EmployeesScreen() {
       fetchUsers();
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to restore foreman');
+      setMessageModal({ title: 'Error', message: 'Failed to restore foreman' });
     } finally {
       setRestoringId(null);
     }
@@ -293,7 +296,7 @@ export default function EmployeesScreen() {
       setLoginHistoryList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to load login history');
+      setMessageModal({ title: 'Error', message: 'Failed to load login history' });
     } finally {
       setLoginHistoryLoading(false);
     }
@@ -1015,6 +1018,7 @@ export default function EmployeesScreen() {
         </View>
       </Modal>
 
+      <MessageModal content={messageModal} onDismiss={() => setMessageModal(null)} />
     </View>
     </FadeInUp>
   );

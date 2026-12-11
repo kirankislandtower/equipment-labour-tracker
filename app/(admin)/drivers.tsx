@@ -74,7 +74,7 @@ export default function DriversScreen() {
       setDriversList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to fetch drivers');
+      setMessageModal({ title: 'Error', message: 'Failed to fetch drivers' });
     } finally {
       setLoading(false);
     }
@@ -126,7 +126,7 @@ export default function DriversScreen() {
 
   const handleAddDriver = async () => {
     if (!newDriverForm.name.trim()) {
-      Alert.alert('Validation', 'Please enter a name.');
+      setMessageModal({ title: 'Validation', message: 'Please enter a name.' });
       return;
     }
     setIsAddingDriver(true);
@@ -142,7 +142,7 @@ export default function DriversScreen() {
       fetchDrivers();
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', error.message || 'Could not add driver');
+      setMessageModal({ title: 'Error', message: error.message || 'Could not add driver' });
     } finally {
       setIsAddingDriver(false);
     }
@@ -162,7 +162,7 @@ export default function DriversScreen() {
       setLoginHistoryList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to load login history');
+      setMessageModal({ title: 'Error', message: 'Failed to load login history' });
     } finally {
       setLoginHistoryLoading(false);
     }
@@ -182,7 +182,7 @@ export default function DriversScreen() {
       setSubmissionHistoryList(data || []);
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', 'Failed to load submission history');
+      setMessageModal({ title: 'Error', message: 'Failed to load submission history' });
     } finally {
       setSubmissionHistoryLoading(false);
     }
@@ -191,7 +191,7 @@ export default function DriversScreen() {
   const handleCreateLogin = async () => {
     if (!loginModalDriver) return;
     if (!loginForm.username || !loginForm.password) {
-      Alert.alert('Validation', 'Please fill in username and password.');
+      setMessageModal({ title: 'Validation', message: 'Please fill in username and password.' });
       return;
     }
 
@@ -257,13 +257,13 @@ export default function DriversScreen() {
         throw new Error('Login account was created, but it could not be linked to this driver record. Please try again or contact support.');
       }
 
-      Alert.alert('Success', `Login created for ${loginModalDriver.name}.`);
+      setMessageModal({ tone: 'success', title: 'Success', message: `Login created for ${loginModalDriver.name}.` });
       setLoginModalDriver(null);
       fetchDrivers();
       fetchLoginStatus();
     } catch (error: any) {
       console.error(error);
-      Alert.alert('Error', error.message || 'Could not create login');
+      setMessageModal({ title: 'Error', message: error.message || 'Could not create login' });
     } finally {
       setIsSubmitting(false);
     }
@@ -291,7 +291,7 @@ export default function DriversScreen() {
       setDriversList(prev => prev.map(x => x.id === d.id ? { ...x, users: { ...(x.users || {}), deleted_at: deletedAt } } : x));
       setDeleteLoginDriver(null);
       setSelectedDriver(null);
-      setMessageModal({ title: 'Login deleted', message: `${d.name} can no longer sign in. They've been moved to Trash, where you can restore the login anytime.` });
+      setMessageModal({ tone: 'success', title: 'Login deleted', message: `${d.name} can no longer sign in. They've been moved to Trash, where you can restore the login anytime.` });
     } catch (error: any) {
       console.error(error);
       setMessageModal({ title: 'Could not delete login', message: error.message || 'Please try again.' });
@@ -314,7 +314,7 @@ export default function DriversScreen() {
 
       setDriversList(prev => prev.map(x => x.id === d.id ? { ...x, users: { ...(x.users || {}), deleted_at: null } } : x));
       setSelectedDriver(null);
-      setMessageModal({ title: 'Login restored', message: `${d.name} can sign in again with the same username and password.` });
+      setMessageModal({ tone: 'success', title: 'Login restored', message: `${d.name} can sign in again with the same username and password.` });
     } catch (error: any) {
       console.error(error);
       setMessageModal({ title: 'Could not restore login', message: error.message || 'Please try again.' });

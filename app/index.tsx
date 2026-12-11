@@ -1,10 +1,11 @@
 import { View, Text, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, ActivityIndicator, Image, Linking } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Building2, Eye, EyeOff } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
 import MessageModal, { MessageModalContent } from '../components/MessageModal';
+import { useAuth } from '../lib/auth';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -16,6 +17,15 @@ export default function LoginScreen() {
   const [selectedRole, setSelectedRole] = useState<'FOREMAN' | 'DRIVER' | 'ADMIN'>('FOREMAN');
   const [roleLoading, setRoleLoading] = useState(false);
   const [messageModal, setMessageModal] = useState<MessageModalContent | null>(null);
+  const { deactivatedNotice, showDeactivatedNotice, dismissDeactivatedNotice } = useAuth();
+
+  // Shown both when a deleted account tries to sign in here and when an open
+  // session is ended because admin deleted the login (see lib/auth.tsx).
+  useEffect(() => {
+    if (deactivatedNotice) {
+      setMessageModal({ title: t('login.deactivatedTitle'), message: t('login.deactivatedMessage'), onClose: dismissDeactivatedNotice });
+    }
+  }, [deactivatedNotice]);
 
   const handleRoleToggle = (role: 'FOREMAN' | 'DRIVER' | 'ADMIN') => {
     if (role === selectedRole) return;
@@ -59,7 +69,7 @@ export default function LoginScreen() {
 
       if (userData?.deleted_at) {
         await supabase.auth.signOut();
-        setMessageModal({ title: t('login.deactivatedTitle'), message: t('login.deactivatedMessage') });
+        showDeactivatedNotice();
         setLoading(false);
         return;
       }
