@@ -66,3 +66,47 @@ export const getWatermarkedCloudinaryUrl = (originalUrl: string, jobName: string
 
   return originalUrl.replace('/upload/', `/upload/${transform}/`);
 };
+
+/**
+ * For an admin download: adds a label in the bottom-right corner saying what
+ * the photo is (e.g. "EQUIPMENT PHOTO", then the supplier, equipment, vehicle and date),
+ * on top of the time/job stamp the foreman's upload already carries on the
+ * left. The label is drawn after the stored transformations, so it sits on the
+ * same 1200px-wide image and keeps a steady size.
+ */
+export const getLabelledCloudinaryUrl = (url: string, lines: string[]): string => {
+  if (!url || !url.includes('res.cloudinary.com') || !url.includes('/upload/')) return url;
+  // Cloudinary text can't contain , / or %; keep it short and plain (dates keep
+  // their shape as 01-12-2026)
+  // Long lines (supplier names) wrap at word breaks, at most two rows each,
+  // so the label never runs into the stamp on the left.
+  const wrap = (text: string) => {
+    const rows: string[] = [];
+    let row = '';
+    for (const word of text.split(' ')) {
+      if (row && (row + ' ' + word).length > 30) { rows.push(row); row = word; }
+      else row = row ? `${row} ${word}` : word;
+    }
+    if (row) rows.push(row);
+    if (rows.length > 2) rows.splice(1, rows.length, `${rows[1].substring(0, 27)}...`);
+    return rows.map((r) => r.substring(0, 30));
+  };
+  const clean = lines
+    .map((l) => (l || '').replace(/\//g, '-').replace(/[,%#?]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .flatMap(wrap)
+    .map(encodeURIComponent);
+  if (clean.length === 0) return url;
+  const layer = `l_text:Arial_26_bold_right:${clean.join('%250A')},co_white,b_rgb:D61F26E6,g_south_east,x_40,y_40`;
+
+  const [head, tail] = url.split('/upload/');
+  const parts = tail.split('/');
+  // stored transformations come before the version (v123...) or the public id
+  const at = parts.findIndex((p) => /^v\d+$/.test(p));
+  if (at >= 0) {
+    parts.splice(at, 0, layer);
+    return `${head}/upload/${parts.join('/')}`;
+  }
+  // no version segment: size it first, then label
+  return `${head}/upload/c_limit,w_1200/${layer}/${tail}`;
+};

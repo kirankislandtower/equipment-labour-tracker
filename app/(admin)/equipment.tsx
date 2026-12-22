@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, TouchableOpacity, Platform, Modal, Image, TextInput, useWindowDimensions, Alert, Animated } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { fetchAll } from '../../lib/fetchAll';
-import { Check, X, Download, Filter, Image as ImageIcon, Calendar, AlertTriangle, Search } from 'lucide-react-native';
+import { Check, X, Download, Filter, Image as ImageIcon, Calendar, AlertTriangle, Search, FileText, Table2, List, ClipboardCheck } from 'lucide-react-native';
+import { buildTimesheetHTML, exportTimesheets, groupForTimesheet } from '../../lib/timesheet';
+import { buildApprovedReportHTML, exportApprovedReport } from '../../lib/approvedReport';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useLocalSearchParams } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -11,6 +13,8 @@ import { isStoreForemanEntry } from '../../lib/foremanFlags';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { buildCSV } from '../../lib/csv';
+import { getLabelledCloudinaryUrl } from '../../lib/cloudinary';
+import { downloadImageToDevice } from '../../lib/download';
 import { FadeInUp } from '../../components/Animations';
 import JobFilterSelect, { JobOption } from '../../components/JobFilterSelect';
 import ScrollToTopButton from '../../components/ScrollToTopButton';
@@ -50,6 +54,9 @@ export default function AdminEquipment() {
 
   const [photoModalVisible, setPhotoModalVisible] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  // what the open photo is, for the label on its download
+  const [photoMeta, setPhotoMeta] = useState<{ kind: string; entry: any } | null>(null);
+  const [downloadingPhoto, setDownloadingPhoto] = useState(false);
   const [rejectModalVisible, setRejectModalVisible] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [selectedRejectId, setSelectedRejectId] = useState<string | null>(null);
@@ -59,6 +66,19 @@ export default function AdminEquipment() {
   const [detailsModalVisible, setDetailsModalVisible] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<any>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [exportMenuVisible, setExportMenuVisible] = useState(false);
+  const [exportMenuPos, setExportMenuPos] = useState({ top: 80, right: 16 });
+  const exportBtnRef = useRef<View>(null);
+  // Places the menu just under the Export button, wherever the page is scrolled.
+  const openExportMenu = () => {
+    const btn = exportBtnRef.current;
+    if (!btn) { setExportMenuVisible(true); return; }
+    btn.measureInWindow((x, y, w, h) => {
+      setExportMenuPos({ top: y + h + 8, right: Math.max(16, width - (x + w)) });
+      setExportMenuVisible(true);
+    });
+  };
+  const [viewMode, setViewMode] = useState<'list' | 'sheet' | 'report'>('list');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -224,6 +244,63 @@ export default function AdminEquipment() {
     }
   };
 
+  // Time sheets are only ever made from approved entries, whatever pill is selected.
+  const exportTimesheetPDF = async () => {
+    setExportMenuVisible(false);
+    if (approvedEntries.length === 0) {
+      showToast('No approved entries in this filter');
+      return;
+    }
+    try {
+      await exportTimesheets(approvedEntries, `equipment_approved_timesheets_${fromDate}_to_${toDate}`);
+    } catch (error) {
+      console.error('Time sheet export error:', error);
+      showToast('Failed to create time sheets');
+    }
+  };
+
+  // Period and job shown at the top of the approved report (export and on-page view).
+  const reportOpts = () => {
+    const job = jobFilter === 'ALL' ? undefined : jobs.find(j => j.id === jobFilter);
+    return { from: fromDate, to: toDate, jobLabel: job ? `${job.job_number} - ${job.job_name}` : undefined };
+  };
+
+  const exportApprovedReportPDF = async () => {
+    setExportMenuVisible(false);
+    if (approvedEntries.length === 0) {
+      showToast('No approved entries in this filter');
+      return;
+    }
+    try {
+      await exportApprovedReport(approvedEntries, `equipment_approved_report_${fromDate}_to_${toDate}`, reportOpts());
+    } catch (error) {
+      console.error('Approved report export error:', error);
+      showToast('Failed to create the approved report');
+    }
+  };
+
+  // Saves the open photo with a bottom-right label: what it is, the supplier,
+  // the equipment and vehicle, and the date (the job is already in the left stamp).
+  const downloadPhoto = async () => {
+    if (!selectedPhoto || !photoMeta) return;
+    const e = photoMeta.entry || {};
+    const equipment = e.equipment_master?.equipment_name || '';
+    const labelled = getLabelledCloudinaryUrl(selectedPhoto, [
+      photoMeta.kind.toUpperCase(),
+      e.suppliers?.supplier_name,
+      [equipment, e.vehicle_number].filter(Boolean).join(' - '),
+      e.entry_date,
+    ]);
+    const name = [e.entry_date, equipment, e.vehicle_number, photoMeta.kind]
+      .filter(Boolean).join('_').replace(/[^a-zA-Z0-9-]+/g, '_').replace(/_+/g, '_');
+    setDownloadingPhoto(true);
+    try {
+      await downloadImageToDevice(labelled, `${name}.jpg`);
+    } finally {
+      setDownloadingPhoto(false);
+    }
+  };
+
   const StatusPill = ({ status }: { status: string }) => {
     let bg = 'bg-slate-100', text = 'text-slate-600';
     if (status === 'SUBMITTED') { bg = 'bg-yellow-100'; text = 'text-yellow-700'; }
@@ -271,6 +348,17 @@ export default function AdminEquipment() {
     ALL: searchedEntries.length,
   };
   const filteredEntries = statusFilter === 'ALL' ? searchedEntries : searchedEntries.filter(e => e.status === statusFilter);
+  const approvedEntries = searchedEntries.filter(e => e.status === 'APPROVED');
+  // Time Sheet / Approved Report views: the printable page shown right here.
+  const showSheets = statusFilter === 'APPROVED' && viewMode !== 'list';
+  const sheetCount = showSheets && viewMode === 'sheet' ? groupForTimesheet(approvedEntries).length : 0;
+  const sheetHTML = React.useMemo(
+    () => (!showSheets || Platform.OS !== 'web' ? ''
+      : viewMode === 'sheet' ? buildTimesheetHTML(approvedEntries)
+      : buildApprovedReportHTML(approvedEntries, reportOpts())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [showSheets, viewMode, entries, searchQuery, fromDate, toDate, jobFilter, jobs]
+  );
 
   const scrollViewRef = useRef<ScrollView>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -301,7 +389,17 @@ export default function AdminEquipment() {
       {/* Photo Viewer Modal */}
       <Modal visible={photoModalVisible} transparent animationType="fade" onRequestClose={() => setPhotoModalVisible(false)}>
         <View className="flex-1 bg-black/95">
-          <View className="flex-row justify-end p-6 pt-12">
+          <View className="flex-row justify-end items-center p-6 pt-12" style={{ gap: 12 }}>
+            {!!photoMeta && (
+              <TouchableOpacity
+                className="flex-row items-center bg-white px-4 py-2.5 rounded-full active:bg-slate-200 z-10"
+                onPress={downloadPhoto}
+                disabled={downloadingPhoto}
+              >
+                {downloadingPhoto ? <ActivityIndicator size="small" color="#0f172a" /> : <Download size={18} color="#0f172a" />}
+                <Text className="text-slate-900 font-bold ml-2">{downloadingPhoto ? 'Saving...' : 'Download'}</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity 
               className="bg-white/20 p-3 rounded-full active:bg-white/30 z-10"
               onPress={() => setPhotoModalVisible(false)}
@@ -381,14 +479,53 @@ export default function AdminEquipment() {
           <Text className="text-slate-500 text-base mt-2">Manage and review daily equipment logs.</Text>
         </View>
 
-        <TouchableOpacity
-          onPress={exportToCSV}
-          className="flex-row items-center bg-[#1e3a8a] px-5 py-3 rounded-xl active:bg-blue-800 shadow-sm"
-        >
-          <Download size={20} color="#ffffff" />
-          <Text className="text-white font-bold ml-2">Export CSV</Text>
-        </TouchableOpacity>
+        <View ref={exportBtnRef} collapsable={false}>
+          <TouchableOpacity
+            onPress={openExportMenu}
+            className="flex-row items-center bg-[#1e3a8a] px-5 py-3 rounded-xl active:bg-blue-800 shadow-sm"
+          >
+            <Download size={20} color="#ffffff" />
+            <Text className="text-white font-bold ml-2">Export</Text>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {/* Export menu: drawn in a Modal so the sticky filter bar can never cover it; tap outside closes it */}
+      <Modal visible={exportMenuVisible} transparent animationType="fade" onRequestClose={() => setExportMenuVisible(false)}>
+        <TouchableOpacity activeOpacity={1} onPress={() => setExportMenuVisible(false)} style={{ flex: 1 }}>
+          <View
+            className="bg-white border border-slate-200 rounded-2xl p-2 shadow-lg"
+            style={{
+              position: 'absolute',
+              top: exportMenuPos.top,
+              ...(isMobile ? { left: 16, right: 16 } : { right: exportMenuPos.right, width: 300 }),
+            }}
+            onStartShouldSetResponder={() => true}
+          >
+            <TouchableOpacity onPress={() => { setExportMenuVisible(false); exportToCSV(); }} className="flex-row items-start p-3 rounded-xl active:bg-slate-100">
+              <Table2 size={20} color="#1e3a8a" />
+              <View className="ml-3 flex-1">
+                <Text className="text-slate-900 font-bold">Table (CSV)</Text>
+                <Text className="text-slate-500 text-xs mt-0.5">Every column, the entries shown now</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={exportApprovedReportPDF} className="flex-row items-start p-3 rounded-xl active:bg-slate-100">
+              <FileText size={20} color="#1e3a8a" />
+              <View className="ml-3 flex-1">
+                <Text className="text-slate-900 font-bold">Approved Report (PDF)</Text>
+                <Text className="text-slate-500 text-xs mt-0.5">Printable report with the logo, common details on top, {approvedEntries.length} approved {approvedEntries.length === 1 ? 'entry' : 'entries'}</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={exportTimesheetPDF} className="flex-row items-start p-3 rounded-xl active:bg-slate-100">
+              <FileText size={20} color="#d61f26" />
+              <View className="ml-3 flex-1">
+                <Text className="text-slate-900 font-bold">Approved Time Sheet (PDF)</Text>
+                <Text className="text-slate-500 text-xs mt-0.5">Company time sheet form with the logo, {approvedEntries.length} approved {approvedEntries.length === 1 ? 'entry' : 'entries'}</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Sticky: stays pinned at the top once scrolled past, while the table keeps scrolling underneath it */}
       <View style={{ position: 'sticky' as any, top: 0, zIndex: 10, backgroundColor: '#f8fafc', paddingTop: 8, paddingBottom: 8 }}>
@@ -479,9 +616,53 @@ export default function AdminEquipment() {
               <Text className={`font-semibold ${statusFilter === filter ? 'text-white' : 'text-slate-600'}`}>{filter} ({statusCounts[filter as keyof typeof statusCounts]})</Text>
             </TouchableOpacity>
           ))}
+          {statusFilter === 'APPROVED' && (
+            <View className={`flex-row bg-white border border-slate-300 rounded-lg p-0.5 ${isMobile ? '' : 'ml-auto'}`}>
+              {([['list', 'List', List], ['report', 'Approved Report', ClipboardCheck], ['sheet', 'Approved Time Sheet', FileText]] as const).map(([mode, label, Icon]) => (
+                <TouchableOpacity
+                  key={mode}
+                  onPress={() => setViewMode(mode)}
+                  className={`flex-row items-center px-3 py-1.5 rounded-md ${viewMode === mode ? 'bg-[#1e3a8a]' : ''}`}
+                >
+                  <Icon size={15} color={viewMode === mode ? '#ffffff' : '#475569'} />
+                  <Text className={`font-semibold ml-1.5 ${viewMode === mode ? 'text-white' : 'text-slate-600'}`}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
         </View>
       </View>
 
+      {showSheets ? (
+        <View className="mt-6">
+          <View className={`mb-3 ${isMobile ? 'flex-col gap-3' : 'flex-row items-center justify-between'}`}>
+            <Text className="text-slate-500">
+              {viewMode === 'sheet'
+                ? `${sheetCount} approved time sheet${sheetCount === 1 ? '' : 's'} · one per job, supplier, equipment and vehicle`
+                : `Equipment Approved Report · ${approvedEntries.length} approved ${approvedEntries.length === 1 ? 'entry' : 'entries'}`}
+            </Text>
+            <TouchableOpacity onPress={viewMode === 'sheet' ? exportTimesheetPDF : exportApprovedReportPDF} className="flex-row items-center self-start bg-[#1e3a8a] px-4 py-2.5 rounded-xl active:bg-blue-800">
+              <FileText size={18} color="#ffffff" />
+              <Text className="text-white font-bold ml-2">Print / Save PDF</Text>
+            </TouchableOpacity>
+          </View>
+          {loading ? (
+            <View className="py-20 items-center"><ActivityIndicator size="large" color="#1e3a8a" /></View>
+          ) : Platform.OS === 'web' ? (
+            // @ts-ignore -- react-native-web renders a plain iframe
+            <iframe
+              title={viewMode === 'sheet' ? 'Approved time sheets' : 'Equipment approved report'}
+              srcDoc={sheetHTML}
+              style={{ width: '100%', height: '80vh', border: '1px solid #e2e8f0', borderRadius: 16, background: '#e5e7eb' }}
+            />
+          ) : (
+            <View className="bg-white rounded-2xl border border-slate-200 p-6 items-center">
+              <FileText size={28} color="#1e3a8a" />
+              <Text className="text-slate-700 text-center mt-3">Tap Print / Save PDF to open the {viewMode === 'sheet' ? 'time sheets' : 'approved report'}.</Text>
+            </View>
+          )}
+        </View>
+      ) : (
       <View className="bg-transparent overflow-hidden mt-6">
         <View className={`${isMobile ? '' : 'bg-white rounded-2xl shadow-sm border border-slate-200'} pb-4`}>
           {!isMobile && (
@@ -549,6 +730,7 @@ export default function AdminEquipment() {
                           {entry.equipment_photo_url && entry.equipment_photo_url !== 'pending' && entry.equipment_photo_url !== 'NOT_REQUIRED' && (
                             <TouchableOpacity
                               onPress={() => {
+                                setPhotoMeta({ kind: 'Equipment Photo', entry });
                                 setSelectedPhoto(entry.equipment_photo_url);
                                 setPhotoModalVisible(true);
                               }}
@@ -607,6 +789,7 @@ export default function AdminEquipment() {
                           {entry.equipment_photo_url && entry.equipment_photo_url !== 'pending' && entry.equipment_photo_url !== 'NOT_REQUIRED' && (
                             <TouchableOpacity
                               onPress={() => {
+                                setPhotoMeta({ kind: 'Equipment Photo', entry });
                                 setSelectedPhoto(entry.equipment_photo_url);
                                 setPhotoModalVisible(true);
                               }}
@@ -649,6 +832,7 @@ export default function AdminEquipment() {
           )}
         </View>
       </View>
+      )}
       </ScrollView>
 
       <ScrollToTopButton
@@ -834,6 +1018,7 @@ export default function AdminEquipment() {
                     <Text className="text-xs font-bold text-slate-400 uppercase mb-1">Supplier Timesheet/DO Photo</Text>
                     <TouchableOpacity
                       onPress={() => {
+                        setPhotoMeta({ kind: 'Supplier Timesheet / DO', entry: selectedEntry });
                         setSelectedPhoto(selectedEntry.supplier_timesheet_photo_url);
                         setPhotoModalVisible(true);
                       }}
